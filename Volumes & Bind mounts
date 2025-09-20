@@ -1,0 +1,319 @@
+1️⃣ Problem 1: Ephemeral container storage
+
+Scenario:
+
+You run a MySQL container.
+
+You create a database and add users.
+
+Container crashes or you delete it.
+
+Without persistent storage → all your data is gone.
+
+Solution:
+
+Volumes / Bind mounts store data outside the container, so it survives container restarts or deletions.
+
+Problem 2: Sharing data between multiple containers
+
+Scenario:
+
+You have a web app container and a worker container.
+
+Both need access to the same files (logs, uploads).
+
+Without volumes → you’d have to copy files manually or lose data when containers stop.
+
+Solution:
+
+Docker volumes can be shared among multiple containers:
+
+docker run -v shared-data:/app/data container1
+docker run -v shared-data:/app/data container2
+
+
+Both containers see the same data.
+
+Problem 3: Configuration and secrets
+
+Scenario:
+
+Your app needs config files or JSON with API keys.
+
+You don’t want to bake them into the container image (security + flexibility).
+
+Solution:
+
+Bind mounts or volumes let you provide configs at runtime.
+
+Change config without rebuilding the container.
+
+Problem 4: Persist logs and debugging
+
+Scenario:
+
+Your container writes logs inside /var/log/app.
+
+You want to analyze logs even after the container is gone.
+
+Solution:
+
+Mount a volume or bind mount to a host directory.
+
+Logs persist outside the container for auditing/debugging.
+
+Problem 5: Sharing data between host and container
+
+Scenario:
+
+You’re developing a backend app on your local machine.
+
+You want the container to immediately reflect code changes or config updates.
+
+Without bind mounts → you’d have to rebuild the image every time you make a change.
+
+Solution:
+
+Bind mounts let you mount host directories into the container.
+
+Changes on the host appear instantly inside the container.
+
+Both volumes and bind mounts end up on the host machine’s filesystem.
+The difference is who chooses & manages the host path:
+
+📝 Side-by-side
+Type	      Where it lives on the host	                                        Who chooses it
+Volume--	Docker’s internal folder (e.g. /var/lib/docker/volumes/<name>/_data)-----	Docker picks & manages automatically. You only refer to the volume by name.
+Bind mount--	The exact host path you specify when you run the container (e.g. /home/ubuntu/data)	---You pick & manage it yourself.
+
+So yes, in both cases the data is stored on the host.
+
+The difference is control and management:
+
+With volumes, Docker abstracts the location and takes care of permissions/labels/backups.
+
+With bind mounts, Docker just mounts the host path you give it.
+
+🔑 Quick mental model
+
+Volume: “Docker, please store this somewhere safe for me.”
+
+Bind mount: “Here’s the exact folder/file I want you to use.”
+
+Both survive container restarts because the data stays on the host, but volumes are “Docker-managed” and bind mounts are “user-managed.”
+
+We’ll use the ubuntu image and a simple text file to illustrate.
+
+1️⃣ Using a Docker Volume
+# 1. Create a named volume
+docker volume create myvolume
+
+# 2. Run a container using that volume
+docker run -it --name voltest \
+  -v myvolume:/app/data \
+  ubuntu bash
+
+
+Inside the container:
+
+echo "hello from volume" > /app/data/file.txt
+exit
+
+
+Now remove the container:
+
+docker rm -f voltest
+
+
+Run a new container with the same volume:
+
+docker run -it -v myvolume:/app/data ubuntu bash
+cat /app/data/file.txt
+# Output: hello from volume
+
+
+✅ The file persisted because Docker manages myvolume under /var/lib/docker/volumes/....
+
+2️⃣ Using a Bind Mount
+
+On your host, make a directory:
+
+mkdir -p /home/ubuntu/binddata
+echo "hello from host" > /home/ubuntu/binddata/file.txt
+
+
+Run a container with a bind mount:
+
+docker run -it --name bindtest \
+  -v /home/ubuntu/binddata:/app/data \
+  ubuntu bash
+
+
+Inside the container:
+
+cat /app/data/file.txt
+# Output: hello from host
+
+# Create a new file inside the container
+echo "created inside container" > /app/data/new.txt
+exit
+
+
+Check the host again:
+
+cat /home/ubuntu/binddata/new.txt
+# Output: created inside container
+
+
+✅ Changes inside container show up immediately on the host, and vice versa.
+
+3️⃣ Key differences you saw
+Feature	Volume	Bind Mount
+Where stored	Docker-managed folder	Exactly the host path you specified
+Host sees changes automatically?	Need to go to /var/lib/docker/volumes/...	Yes, instantly, it’s your folder
+Good for	Production, Docker manages everything	Development, easy file editing/debugging
+4️⃣ Quick mental rule
+
+Volume = let Docker manage the storage location, you just give it a name.
+
+Bind Mount = map a real host path directly into the container.
+
+1️⃣ List all volumes
+docker volume ls
+
+
+Shows all Docker volumes on your host.
+
+Example output:
+
+DRIVER    VOLUME NAME
+local     myvolume
+local     anothervolume
+
+2️⃣ Create a new volume
+docker volume create myvolume
+
+
+Creates a Docker-managed volume called myvolume.
+
+You don’t need to specify a host path; Docker manages it.
+
+3️⃣ Inspect a volume
+docker volume inspect myvolume
+
+
+Shows detailed info about the volume: driver, mountpoint (host path), labels, etc.
+
+Example snippet:
+
+[
+  {
+    "Name": "myvolume",
+    "Driver": "local",
+    "Mountpoint": "/var/lib/docker/volumes/myvolume/_data"
+  }
+]
+
+4️⃣ Use a volume in a container
+docker run -it -v myvolume:/app/data ubuntu bash
+
+
+Mounts myvolume at /app/data inside the container.
+
+Anything you create inside /app/data persists even if the container is removed.
+
+5️⃣ Remove a volume
+docker volume rm myvolume
+
+
+Deletes the volume and all its data.
+
+Important: Only remove volumes you don’t need. Data is lost.
+
+6️⃣ Remove unused volumes
+docker volume prune
+
+
+Deletes all dangling volumes (not used by any container).
+
+Useful to clean up space.
+
+7️⃣ Quick experiment
+
+Create a volume:
+
+docker volume create testvol
+
+
+Run a container and create a file:
+
+docker run -it -v testvol:/data ubuntu bash
+echo "Hello Docker Volumes" > /data/file.txt
+exit
+
+
+Remove the container:
+
+docker rm -f <container_name>
+
+
+Start a new container using the same volume:
+
+docker run -it -v testvol:/data ubuntu bash
+cat /data/file.txt
+# Output: Hello Docker Volumes
+
+
+✅ You just saw persistent storage across containers.
+
+Got it! Here’s a simple, self-contained demo for bind mounts you can run to see how they work.
+
+1️⃣ Prepare a host folder and file
+mkdir -p /home/ubuntu/binddemo
+echo '{"name":"Subhash","role":"DevOps"}' > /home/ubuntu/binddemo/config.json
+
+
+This file will be mounted into the container.
+
+2️⃣ Run a container with a bind mount
+docker run -it \
+  --name bindtest \
+  -v /home/ubuntu/binddemo:/app/config \
+  ubuntu:latest \
+  bash
+
+
+/home/ubuntu/binddemo → host folder
+
+/app/config → folder inside the container
+
+3️⃣ Inside the container
+# Check that the file is visible
+ls /app/config
+# Output: config.json
+
+# View the file content
+cat /app/config/config.json
+# Output: {"name":"Subhash","role":"DevOps"}
+
+# Create a new file
+echo "This is from container" > /app/config/newfile.txt
+exit
+
+4️⃣ Check the host folder
+ls /home/ubuntu/binddemo
+# Output: config.json  newfile.txt
+
+cat /home/ubuntu/binddemo/newfile.txt
+# Output: This is from container
+
+
+✅ Anything you create or edit inside /app/config in the container appears immediately on the host, and vice versa.
+
+5️⃣ Key points
+
+Bind mounts directly link a host folder/file to the container.
+
+Changes are real-time and persistent even if the container is removed.
+
+Useful for configs, logs, and development files.
